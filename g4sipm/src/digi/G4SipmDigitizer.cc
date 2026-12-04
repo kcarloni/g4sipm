@@ -16,7 +16,6 @@
 #include <CLHEP/Random/RandExponential.h>
 #include <CLHEP/Random/RandPoisson.h>
 #include <CLHEP/Random/RandFlat.h>
-#include <CLHEP/Random/RandBinomial.h>
 
 #include <sys/timeb.h>
 #include <math.h>
@@ -40,14 +39,23 @@ G4SipmDigitizer::~G4SipmDigitizer() {
 
 void G4SipmDigitizer::addCrosstalk(G4SipmDigi* const d, G4SipmDigiQueue* queue) {
 	G4SipmModel* model = sipm->getModel();
-	// Binomial process with 4 trials (neighbors) for crosstalk.
+	// Binomial process with nTrials trials (neighbors) for crosstalk.
 	const unsigned int nTrials = G4SipmUiMessenger::getInstance()->getNoiseCrosstalkNeighbours();
 	int shells = nTrials > 4 ? (sqrt(1 + nTrials) - 1) / 2 : 1;
 	double epsilon = 1. - pow(1. - getRecoveryCorrectedProbability(d, model->getCrossTalkProbability()), 1. / nTrials);
 	if (epsilon <= 1.e-9) {
 		return;
 	}
-	unsigned int nCt = CLHEP::RandBinomial::shoot(nTrials, epsilon);
+	// Count the successes of nTrials Bernoulli draws by hand. CLHEP::RandBinomial
+	// returns 0 for every draw when epsilon is below ~2e-3 (crosstalk below ~0.8 %
+	// with 4 neighbors), which silently switches crosstalk off for low-crosstalk
+	// devices such as the Hamamatsu S13360-6025PE.
+	unsigned int nCt = 0;
+	for (unsigned int i = 0; i < nTrials; i++) {
+		if (CLHEP::RandFlat::shoot() < epsilon) {
+			nCt++;
+		}
+	}
 	for (unsigned int i = 0; i < nCt; i++) {
 		G4SipmDigi* dct = new G4SipmDigi(*d);
 		dct->setType(CROSSTALK);
